@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Functional Dashboard — ERP Assist{% endblock %}
+{% block page_title %}Functional Consulting Queue{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+  <div class="col-md-4">
+    <div class="stat-card">
+      <div><div class="stat-label">Open Tickets</div><div class="stat-value" id="fOpen">—</div></div>
+      <div class="stat-icon badge-soft-blue"><i class="bi bi-diagram-3"></i></div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="stat-card">
+      <div><div class="stat-label">KB Sources Indexed</div><div class="stat-value" id="fKb">—</div></div>
+      <div class="stat-icon badge-soft-navy"><i class="bi bi-journal-text"></i></div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="stat-card">
+      <div><div class="stat-label">Avg AI Confidence</div><div class="stat-value" id="fConf">—</div></div>
+      <div class="stat-icon badge-soft-green"><i class="bi bi-graph-up"></i></div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-8">
+    <div class="erp-card">
+      <div class="erp-card-header">
+        <h2 class="h6 fw-bold mb-0">Module Tickets</h2>
+        <select class="form-select form-select-sm" id="modFilter" style="width: 170px;">
+          <option value="">All Modules</option>
+          <option value="finance">Finance</option>
+          <option value="inventory">Inventory</option>
+          <option value="sales">Sales</option>
+          <option value="procurement">Procurement</option>
+          <option value="hr_payroll">HR &amp; Payroll</option>
+          <option value="other">Other</option>
+        </select>
+      </div>
+      <div class="table-responsive">
+        <table class="table erp-table mb-0">
+          <thead><tr><th>Ticket</th><th>Subject</th><th>Module</th><th>Status</th><th></th></tr></thead>
+          <tbody id="fBody"><tr><td colspan="5" class="text-center py-4 text-muted">Loading...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="erp-card">
+      <div class="erp-card-header"><h2 class="h6 fw-bold mb-0">Knowledge Base Coverage</h2></div>
+      <div class="erp-card-body" id="kbList"><div class="text-muted small">Loading...</div></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  async function loadFunctional() {
+    const [stats, kb] = await Promise.all([
+      ERP.request("/api/v1/dashboard/stats/"),
+      ERP.request("/api/v1/knowledge-sources/"),
+    ]);
+    document.getElementById("fOpen").textContent = stats.open_tickets;
+    document.getElementById("fKb").textContent = stats.ai_metrics?.kb_sources_count ?? 0;
+    document.getElementById("fConf").textContent = `${Math.round((stats.ai_metrics?.avg_confidence || 0) * 100)}%`;
+
+    const modCounts = {};
+    kb.forEach(s => { modCounts[s.module || "other"] = (modCounts[s.module || "other"] || 0) + 1; });
+    document.getElementById("kbList").innerHTML = Object.entries(modCounts)
+      .sort((a, b) => b[1] - a[1])
+      .map(([m, c]) => `<div class="d-flex justify-content-between py-2 border-bottom small"><span>${ERP.escapeHtml(ERP.moduleLabel(m))}</span><span class="fw-semibold">${c} sources</span></div>`)
+      .join("");
+  }
+
+  async function loadTickets() {
+    const mod = document.getElementById("modFilter").value;
+    const data = await ERP.request(`/api/v1/tickets/${mod ? `?predicted_module=${encodeURIComponent(mod)}` : ""}`);
+    const rows = data.results || [];
+    const tbody = document.getElementById("fBody");
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state"><i class="bi bi-folder2-open"></i><div>No tickets in this module.</div></div></td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows.map(t => `
+      <tr>
+        <td class="fw-semibold text-nowrap"><a href="/support/tickets/${encodeURIComponent(t.ticket_id)}/" class="text-decoration-none">${ERP.escapeHtml(t.ticket_id)}</a></td>
+        <td class="text-truncate" style="max-width: 260px;">${ERP.escapeHtml(t.subject)}</td>
+        <td><span class="badge-soft badge-soft-slate">${ERP.escapeHtml(ERP.moduleLabel(t.predicted_module || t.selected_module))}</span></td>
+        <td>${ERP.statusBadge(t.status)}</td>
+        <td class="text-end"><a href="/support/tickets/${encodeURIComponent(t.ticket_id)}/" class="btn btn-sm btn-outline-primary">Review</a></td>
+      </tr>`).join("");
+  }
+
+  document.getElementById("modFilter").addEventListener("change", loadTickets);
+  loadFunctional();
+  loadTickets();
+</script>
+{% endblock %}

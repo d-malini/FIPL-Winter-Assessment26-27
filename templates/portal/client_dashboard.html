@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Client Dashboard — ERP Assist{% endblock %}
+{% block page_title %}Client Dashboard{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <h2 class="h4 fw-bold mb-1" style="color: var(--erp-navy);">Welcome back, {{ user.display_name }}</h2>
+    <p class="text-muted mb-0">Track your ERP support tickets, review AI-suggested fixes, and respond to clarification requests.</p>
+  </div>
+  <a href="/tickets/new/" class="btn btn-primary fw-semibold">
+    <i class="bi bi-plus-lg me-1"></i>Raise New Ticket
+  </a>
+</div>
+
+<div class="row g-3 mb-4" id="statsRow">
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <div><div class="stat-label">Total Tickets</div><div class="stat-value" id="statTotal">—</div></div>
+      <div class="stat-icon badge-soft-navy"><i class="bi bi-ticket-perforated"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <div><div class="stat-label">Open / Active</div><div class="stat-value" id="statOpen">—</div></div>
+      <div class="stat-icon badge-soft-blue"><i class="bi bi-hourglass-split"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <div><div class="stat-label">Needs Your Info</div><div class="stat-value" id="statNeedsInfo">—</div></div>
+      <div class="stat-icon badge-soft-amber"><i class="bi bi-question-circle"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <div><div class="stat-label">Resolved</div><div class="stat-value" id="statResolved">—</div></div>
+      <div class="stat-icon badge-soft-green"><i class="bi bi-check-circle"></i></div>
+    </div>
+  </div>
+</div>
+
+<div class="erp-card">
+  <div class="erp-card-header">
+    <h3 class="h6 fw-bold mb-0">Recent Tickets</h3>
+    <a href="/tickets/" class="btn btn-sm btn-outline-secondary">View All</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table erp-table mb-0">
+      <thead>
+        <tr>
+          <th>Ticket ID</th>
+          <th>Subject</th>
+          <th>Module</th>
+          <th>Priority</th>
+          <th>Status</th>
+          <th>Updated</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="recentBody">
+        <tr><td colspan="7" class="text-center py-4 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading tickets...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  async function loadDashboard() {
+    try {
+      const [stats, ticketsResp] = await Promise.all([
+        ERP.request("/api/v1/dashboard/stats/"),
+        ERP.request("/api/v1/tickets/"),
+      ]);
+      document.getElementById("statTotal").textContent = stats.total_tickets;
+      document.getElementById("statOpen").textContent = stats.open_tickets;
+      document.getElementById("statNeedsInfo").textContent = stats.needs_info;
+      document.getElementById("statResolved").textContent = stats.resolved_tickets;
+
+      const rows = (ticketsResp.results || []).slice(0, 8);
+      const tbody = document.getElementById("recentBody");
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><i class="bi bi-inbox"></i><div>No tickets yet. Raise your first ERP support ticket to get started.</div><a href="/tickets/new/" class="btn btn-primary btn-sm mt-3">Raise Ticket</a></div></td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map((t) => `
+        <tr>
+          <td class="fw-semibold text-nowrap"><a href="/tickets/${encodeURIComponent(t.ticket_id)}/" class="text-decoration-none">${ERP.escapeHtml(t.ticket_id)}</a></td>
+          <td class="text-truncate" style="max-width: 340px;">${ERP.escapeHtml(t.subject)}</td>
+          <td><span class="badge-soft badge-soft-slate">${ERP.escapeHtml(ERP.moduleLabel(t.predicted_module || t.selected_module))}</span></td>
+          <td>${ERP.priorityBadge(t.priority)}</td>
+          <td>${ERP.statusBadge(t.status)}</td>
+          <td class="small text-muted text-nowrap">${ERP.fmtDate(t.updated_at)}</td>
+          <td class="text-end"><a href="/tickets/${encodeURIComponent(t.ticket_id)}/" class="btn btn-sm btn-outline-primary">Open</a></td>
+        </tr>`).join("");
+    } catch (err) {
+      document.getElementById("recentBody").innerHTML = `<tr><td colspan="7" class="text-center text-danger py-4">${ERP.escapeHtml(err.message)}</td></tr>`;
+    }
+  }
+  loadDashboard();
+</script>
+{% endblock %}

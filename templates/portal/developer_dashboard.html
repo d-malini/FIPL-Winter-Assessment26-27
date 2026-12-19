@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Developer Dashboard — ERP Assist{% endblock %}
+{% block page_title %}Developer Investigation Queue{% endblock %}
+
+{% block content %}
+<div class="alert alert-light border small d-flex align-items-center gap-2 mb-4">
+  <i class="bi bi-shield-lock-fill text-primary fs-5"></i>
+  <div><strong>Strict Privacy Scope:</strong> You can only view tickets and private technical fixes specifically assigned to you (<code>{{ user.role_code }}</code>).</div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-4">
+    <div class="stat-card">
+      <div><div class="stat-label">Assigned to Me</div><div class="stat-value" id="dTotal">—</div></div>
+      <div class="stat-icon badge-soft-purple"><i class="bi bi-terminal"></i></div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="stat-card">
+      <div><div class="stat-label">In Progress</div><div class="stat-value" id="dActive">—</div></div>
+      <div class="stat-icon badge-soft-amber"><i class="bi bi-tools"></i></div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="stat-card">
+      <div><div class="stat-label">Completed</div><div class="stat-value" id="dDone">—</div></div>
+      <div class="stat-icon badge-soft-green"><i class="bi bi-check-circle"></i></div>
+    </div>
+  </div>
+</div>
+
+<div class="erp-card">
+  <div class="erp-card-header"><h2 class="h6 fw-bold mb-0">My Assigned Technical Tickets</h2></div>
+  <div class="table-responsive">
+    <table class="table erp-table mb-0">
+      <thead><tr><th>Ticket ID</th><th>Subject</th><th>Module</th><th>Priority</th><th>Status</th><th>Updated</th><th></th></tr></thead>
+      <tbody id="devBody"><tr><td colspan="7" class="text-center py-4 text-muted">Loading...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  async function loadDev() {
+    const [stats, data] = await Promise.all([
+      ERP.request("/api/v1/dashboard/stats/"),
+      ERP.request("/api/v1/tickets/"),
+    ]);
+    document.getElementById("dTotal").textContent = stats.total_tickets;
+    document.getElementById("dActive").textContent = stats.escalated_dev;
+    document.getElementById("dDone").textContent = stats.tech_completed + stats.resolved_tickets;
+    const rows = data.results || [];
+    const tbody = document.getElementById("devBody");
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><i class="bi bi-shield-check"></i><div>No technical tickets are currently assigned to you.</div></div></td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows.map(t => `
+      <tr>
+        <td class="fw-semibold text-nowrap"><a href="/developer/tickets/${encodeURIComponent(t.ticket_id)}/" class="text-decoration-none">${ERP.escapeHtml(t.ticket_id)}</a></td>
+        <td class="text-truncate" style="max-width: 320px;">${ERP.escapeHtml(t.subject)}</td>
+        <td><span class="badge-soft badge-soft-slate">${ERP.escapeHtml(ERP.moduleLabel(t.predicted_module || t.selected_module))}</span></td>
+        <td>${ERP.priorityBadge(t.priority)}</td>
+        <td>${ERP.statusBadge(t.status)}</td>
+        <td class="small text-muted">${ERP.fmtDate(t.updated_at)}</td>
+        <td class="text-end"><a href="/developer/tickets/${encodeURIComponent(t.ticket_id)}/" class="btn btn-sm btn-primary">Investigate</a></td>
+      </tr>`).join("");
+  }
+  loadDev();
+</script>
+{% endblock %}

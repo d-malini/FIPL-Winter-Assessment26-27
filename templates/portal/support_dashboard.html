@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block title %}Support Queue — ERP Assist{% endblock %}
+{% block page_title %}Support Dashboard{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <div><div class="stat-label">Total Queue</div><div class="stat-value" id="statTotal">—</div></div>
+      <div class="stat-icon badge-soft-navy"><i class="bi bi-inboxes"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <div><div class="stat-label">Needs Review</div><div class="stat-value" id="statReview">—</div></div>
+      <div class="stat-icon badge-soft-amber"><i class="bi bi-clock-history"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <div><div class="stat-label">With Developers</div><div class="stat-value" id="statDev">—</div></div>
+      <div class="stat-icon badge-soft-purple"><i class="bi bi-terminal"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <div><div class="stat-label">Tech Completed</div><div class="stat-value" id="statTechDone">—</div></div>
+      <div class="stat-icon badge-soft-green"><i class="bi bi-check2-all"></i></div>
+    </div>
+  </div>
+</div>
+
+<div class="erp-card">
+  <div class="erp-card-header flex-wrap">
+    <h2 class="h6 fw-bold mb-0">Support &amp; Escalation Queue</h2>
+    <div class="d-flex flex-wrap gap-2">
+      <input type="text" class="form-control form-control-sm" id="searchInput" placeholder="Search ID, client, subject..." style="width: 220px;">
+      <select class="form-select form-select-sm" id="statusFilter" style="width: 185px;">
+        <option value="">All Statuses</option>
+        <option value="in_support_review">Support Review</option>
+        <option value="assigned_to_support">Assigned Support</option>
+        <option value="awaiting_client_info">Needs Info</option>
+        <option value="escalated_to_developer">Escalated to Dev</option>
+        <option value="tech_in_progress">Tech Investigating</option>
+        <option value="tech_completed">Tech Completed</option>
+        <option value="reopened">Reopened</option>
+        <option value="resolved">Resolved</option>
+      </select>
+      <select class="form-select form-select-sm" id="priorityFilter" style="width: 120px;">
+        <option value="">All Pri.</option>
+        <option value="P1">P1</option>
+        <option value="P2">P2</option>
+        <option value="P3">P3</option>
+        <option value="P4">P4</option>
+      </select>
+      <div class="form-check d-flex align-items-center ms-1 mb-0">
+        <input class="form-check-input me-1" type="checkbox" id="mineOnly">
+        <label class="form-check-label small" for="mineOnly">Mine</label>
+      </div>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table erp-table mb-0">
+      <thead>
+        <tr>
+          <th>Ticket</th>
+          <th>Subject</th>
+          <th>Client</th>
+          <th>Module</th>
+          <th>Priority</th>
+          <th>AI</th>
+          <th>Status</th>
+          <th>Owner</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="queueBody">
+        <tr><td colspan="9" class="text-center py-4 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading queue...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  async function loadStats() {
+    const s = await ERP.request("/api/v1/dashboard/stats/");
+    document.getElementById("statTotal").textContent = s.total_tickets;
+    document.getElementById("statReview").textContent = s.support_review;
+    document.getElementById("statDev").textContent = s.escalated_dev;
+    document.getElementById("statTechDone").textContent = s.tech_completed;
+  }
+
+  async function loadQueue() {
+    const p = new URLSearchParams();
+    const q = document.getElementById("searchInput").value.trim();
+    const st = document.getElementById("statusFilter").value;
+    const pr = document.getElementById("priorityFilter").value;
+    if (q) p.set("search", q);
+    if (st) p.set("status", st);
+    if (pr) p.set("priority", pr);
+    if (document.getElementById("mineOnly").checked) p.set("mine", "1");
+
+    const tbody = document.getElementById("queueBody");
+    try {
+      const data = await ERP.request(`/api/v1/tickets/?${p.toString()}`);
+      const rows = data.results || [];
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="9"><div class="empty-state"><i class="bi bi-check2-circle"></i><div>No tickets match the current filter.</div></div></td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map(t => `
+        <tr>
+          <td class="fw-semibold text-nowrap"><a href="/support/tickets/${encodeURIComponent(t.ticket_id)}/" class="text-decoration-none">${ERP.escapeHtml(t.ticket_id)}</a></td>
+          <td class="text-truncate" style="max-width: 280px;">${ERP.escapeHtml(t.subject)}</td>
+          <td class="small text-muted">${ERP.escapeHtml(t.client_code)}</td>
+          <td><span class="badge-soft badge-soft-slate">${ERP.escapeHtml(ERP.moduleLabel(t.predicted_module || t.selected_module))}</span></td>
+          <td>${ERP.priorityBadge(t.priority)}</td>
+          <td class="small text-nowrap">${t.confidence !== null ? `${Math.round(t.confidence * 100)}%` : "—"}${t.requires_technical_team ? ' <i class="bi bi-shield-lock text-secondary" title="Technical candidate"></i>' : ""}</td>
+          <td>${ERP.statusBadge(t.status)}</td>
+          <td class="small">${ERP.escapeHtml(t.assigned_developer?.display_name || t.assigned_support?.display_name || "Unassigned")}</td>
+          <td class="text-end"><a href="/support/tickets/${encodeURIComponent(t.ticket_id)}/" class="btn btn-sm btn-outline-primary">Review</a></td>
+        </tr>`).join("");
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="9" class="text-center text-danger py-4">${ERP.escapeHtml(err.message)}</td></tr>`;
+    }
+  }
+
+  document.getElementById("searchInput").addEventListener("input", () => { clearTimeout(window._sq); window._sq = setTimeout(loadQueue, 250); });
+  ["statusFilter", "priorityFilter", "mineOnly"].forEach(id => document.getElementById(id).addEventListener("change", loadQueue));
+  loadStats();
+  loadQueue();
+</script>
+{% endblock %}

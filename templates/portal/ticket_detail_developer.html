@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block title %}Investigate {{ ticket_id }} — ERP Assist{% endblock %}
+{% block page_title %}Developer Investigation &middot; {{ ticket_id }}{% endblock %}
+
+{% block content %}
+<div id="devRoot">
+  <div class="text-center py-5 text-muted"><span class="spinner-border me-2"></span>Loading assigned ticket...</div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const TICKET_ID = "{{ ticket_id|escapejs }}";
+
+  async function loadDevTicket() {
+    const root = document.getElementById("devRoot");
+    try {
+      const t = await ERP.request(`/api/v1/tickets/${encodeURIComponent(TICKET_ID)}/`);
+      const a = t.analysis;
+      const tech = a?.technical_solution;
+      const commentsHtml = (t.comments || []).map(c => `
+        <div class="border rounded-3 p-2 mb-2 small ${c.comment_type === 'developer_private' ? 'bg-light border-dark-subtle' : ''}">
+          <div class="d-flex justify-content-between text-muted mb-1">
+            <span><strong>${ERP.escapeHtml(c.author?.display_name)}</strong> (${ERP.escapeHtml(c.comment_type.replace(/_/g, " "))})</span>
+            <span>${ERP.fmtDate(c.created_at)}</span>
+          </div>
+          <div>${ERP.escapeHtml(c.body)}</div>
+        </div>`).join("") || `<div class="text-muted small">No notes yet.</div>`;
+
+      root.innerHTML = `
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+          <div>
+            <a href="/dashboard/developer/" class="small text-decoration-none text-muted"><i class="bi bi-arrow-left me-1"></i>Back to Assigned Issues</a>
+            <h2 class="h4 fw-bold mt-1 mb-1" style="color: var(--erp-navy);">${ERP.escapeHtml(t.subject)}</h2>
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+              <span class="fw-semibold small">${ERP.escapeHtml(t.ticket_id)}</span>
+              ${ERP.statusBadge(t.status)}
+              ${ERP.priorityBadge(t.priority)}
+              <span class="badge-soft badge-soft-navy">Assigned to You</span>
+            </div>
+          </div>
+          <div class="d-flex gap-2">
+            <button class="btn btn-sm btn-outline-primary" onclick="devAct('start')">Start Investigation</button>
+            <button class="btn btn-sm btn-success fw-semibold" onclick="devAct('complete')"><i class="bi bi-check2-circle me-1"></i>Mark Technical Work Completed</button>
+          </div>
+        </div>
+
+        <div class="row g-4">
+          <div class="col-lg-8">
+            <div class="erp-card mb-4">
+              <div class="erp-card-header"><h3 class="h6 fw-bold mb-0">Issue Description</h3></div>
+              <div class="erp-card-body">
+                <p style="white-space: pre-wrap;" class="mb-0">${ERP.escapeHtml(t.description)}</p>
+                ${t.attachments_text ? `<div class="mt-3 p-2 bg-light border rounded font-monospace small" style="white-space: pre-wrap;">${ERP.escapeHtml(t.attachments_text)}</div>` : ""}
+              </div>
+            </div>
+
+            <div class="erp-card mb-4">
+              <div class="erp-card-header">
+                <h3 class="h6 fw-bold mb-0"><i class="bi bi-shield-lock-fill text-dark me-1"></i>Private Technical Solution (Assigned Developer Only)</h3>
+                <span class="badge-soft badge-soft-purple">Restricted</span>
+              </div>
+              <div class="erp-card-body">
+                <div class="restricted-panel mb-3">
+                  <div class="mb-3">
+                    <label class="form-label small fw-semibold">Root Cause Hypothesis</label>
+                    <textarea class="form-control form-control-sm" id="rootCause" rows="3">${ERP.escapeHtml(tech?.root_cause_hypothesis || "")}</textarea>
+                  </div>
+                  <div class="mb-3">
+                    <label class="form-label small fw-semibold">Fix Steps (one step per line)</label>
+                    <textarea class="form-control form-control-sm font-monospace" id="fixSteps" rows="5">${ERP.escapeHtml((tech?.fix_steps || []).join("\n"))}</textarea>
+                  </div>
+                  <div class="mb-3">
+                    <label class="form-label small fw-semibold">Affected Components (comma-separated)</label>
+                    <input type="text" class="form-control form-control-sm" id="components" value="${ERP.escapeHtml((tech?.affected_components || []).join(", "))}">
+                  </div>
+                  <div class="mb-3">
+                    <label class="form-label small fw-semibold">Completion Note (private)</label>
+                    <input type="text" class="form-control form-control-sm" id="completionNote" value="${ERP.escapeHtml(a?.tech_completed_note || "")}" placeholder="Internal summary of verification / hotfix applied">
+                  </div>
+                  <button class="btn btn-dark btn-sm fw-semibold" onclick="devAct('update_fix')"><i class="bi bi-save me-1"></i>Save Private Technical Fix</button>
+                </div>
+                ${(a?.citations || []).length ? `<div class="small"><strong>Evidence Citations:</strong> ${a.citations.map(c => `<span class="badge bg-light text-dark border me-1">${ERP.escapeHtml(c.id)}</span>`).join("")}</div>` : ""}
+              </div>
+            </div>
+
+            <div class="erp-card">
+              <div class="erp-card-header"><h3 class="h6 fw-bold mb-0">Engineering &amp; Support Notes</h3></div>
+              <div class="erp-card-body">
+                ${commentsHtml}
+                <form id="devCommentForm" class="mt-3">
+                  <select class="form-select form-select-sm mb-2" id="devCommentType" style="max-width: 240px;">
+                    <option value="developer_private">Private Developer Note</option>
+                    <option value="internal_support">Internal Note for Support</option>
+                  </select>
+                  <textarea class="form-control form-control-sm mb-2" id="devCommentBody" rows="2" placeholder="Add investigation note..." required></textarea>
+                  <button type="submit" class="btn btn-primary btn-sm">Post Note</button>
+                </form>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-lg-4">
+            <div class="erp-card mb-4">
+              <div class="erp-card-header"><h3 class="h6 fw-bold mb-0">Safe Client Summary</h3></div>
+              <div class="erp-card-body small">${ERP.escapeHtml(a?.solution?.summary || "No client-facing summary yet.")}</div>
+            </div>
+            <div class="erp-card">
+              <div class="erp-card-header"><h3 class="h6 fw-bold mb-0">Ticket Metadata</h3></div>
+              <div class="erp-card-body small">
+                <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Module</span><span class="fw-semibold">${ERP.escapeHtml(ERP.moduleLabel(t.predicted_module || t.selected_module))}</span></div>
+                <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Support Owner</span><span class="fw-semibold">${ERP.escapeHtml(t.assigned_support?.display_name || "Unassigned")}</span></div>
+                <div class="d-flex justify-content-between py-1"><span class="text-muted">AI Confidence</span><span class="fw-semibold">${a ? Math.round(a.confidence * 100) + "%" : "—"}</span></div>
+              </div>
+            </div>
+          </div>
+        </div>`;
+
+      document.getElementById("devCommentForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          await ERP.request(`/api/v1/tickets/${encodeURIComponent(TICKET_ID)}/comments/`, {
+            method: "POST",
+            body: {
+              body: document.getElementById("devCommentBody").value.trim(),
+              comment_type: document.getElementById("devCommentType").value,
+            },
+          });
+          ERP.toast("Note posted.");
+          loadDevTicket();
+        } catch (err) { ERP.toast(err.message, "danger"); }
+      });
+    } catch (err) {
+      root.innerHTML = `<div class="alert alert-danger"><i class="bi bi-shield-x me-1"></i>${ERP.escapeHtml(err.message)} — Only the exact assigned developer can open this ticket.</div>`;
+    }
+  }
+
+  async function devAct(action) {
+    const payload = {
+      action,
+      root_cause_hypothesis: document.getElementById("rootCause").value.trim(),
+      fix_steps: document.getElementById("fixSteps").value.split("\n").map(s => s.trim()).filter(Boolean),
+      affected_components: document.getElementById("components").value.split(",").map(s => s.trim()).filter(Boolean),
+      completion_note: document.getElementById("completionNote").value.trim(),
+    };
+    try {
+      await ERP.request(`/api/v1/tickets/${encodeURIComponent(TICKET_ID)}/developer-action/`, {
+        method: "POST",
+        body: payload,
+      });
+      ERP.toast(action === "complete" ? "Marked complete and returned to support." : "Private technical solution saved.");
+      loadDevTicket();
+    } catch (err) { ERP.toast(err.message, "danger"); }
+  }
+
+  loadDevTicket();
+</script>
+{% endblock %}

@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}Ticket {{ ticket_id }} — ERP Assist{% endblock %}
+{% block page_title %}Ticket {{ ticket_id }}{% endblock %}
+
+{% block content %}
+<div id="ticketContainer">
+  <div class="text-center py-5 text-muted"><span class="spinner-border me-2"></span>Loading ticket details...</div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const TICKET_ID = "{{ ticket_id|escapejs }}";
+
+  async function loadTicket() {
+    const container = document.getElementById("ticketContainer");
+    try {
+      const t = await ERP.request(`/api/v1/tickets/${encodeURIComponent(TICKET_ID)}/`);
+      const a = t.analysis;
+      let aiBlock = `<div class="alert alert-light border small mb-0">AI analysis has not been run yet. <button class="btn btn-sm btn-primary ms-2" onclick="reanalyze()">Run AI Analysis</button></div>`;
+      if (a) {
+        const missingHtml = (a.clarity && !a.clarity.is_clear)
+          ? `<div class="alert alert-warning small mt-3 mb-0">
+              <div class="fw-semibold mb-1"><i class="bi bi-exclamation-triangle me-1"></i>Additional details requested</div>
+              <div>Missing: ${(a.clarity.missing_information || []).map(ERP.escapeHtml).join(", ") || "More specifics"}</div>
+              ${a.clarity.suggested_rewrite ? `<div class="mt-1"><strong>Suggested description:</strong> ${ERP.escapeHtml(a.clarity.suggested_rewrite)}</div>` : ""}
+            </div>` : "";
+        const solHtml = a.solution
+          ? `<div class="mt-3 p-3 rounded-3 bg-light border">
+              <div class="fw-semibold mb-1 text-primary"><i class="bi bi-lightbulb me-1"></i>Suggested Solution</div>
+              <p class="mb-2">${ERP.escapeHtml(a.solution.summary)}</p>
+              ${(a.solution.steps && a.solution.steps.length) ? `<ol class="mb-0 small">${a.solution.steps.map(s => `<li class="mb-1">${ERP.escapeHtml(s)}</li>`).join("")}</ol>` : ""}
+            </div>` : `<div class="mt-3 alert alert-secondary small mb-0">No automated solution is available yet. Your ticket is with our support team.</div>`;
+        const fallbackNote = a.is_fallback ? `<div class="alert alert-warning py-2 px-3 small mb-2"><i class="bi bi-info-circle me-1"></i>${ERP.escapeHtml(a.error_message || "Safe fallback mode active.")}</div>` : "";
+        const escBanner = a.requires_technical_team ? `<div class="alert alert-info py-2 px-3 small mt-3 mb-0"><i class="bi bi-shield-lock me-1"></i>This ticket has been flagged for technical team review.</div>` : "";
+        aiBlock = `
+          ${fallbackNote}
+          <div class="d-flex flex-wrap gap-2 small">
+            <span class="badge-soft badge-soft-navy">Module: ${ERP.escapeHtml(ERP.moduleLabel(a.classification?.module))}</span>
+            <span class="badge-soft badge-soft-blue">Confidence: ${Math.round((a.confidence || 0) * 100)}%</span>
+            <span class="badge-soft ${a.solvable_by_ai?.value ? 'badge-soft-green' : 'badge-soft-amber'}">${a.solvable_by_ai?.value ? 'Standard Support Issue' : 'Human Support Required'}</span>
+          </div>
+          ${solHtml}
+          ${missingHtml}
+          ${escBanner}`;
+      }
+
+      const commentsHtml = (t.comments || []).length
+        ? t.comments.map(c => `
+          <div class="border rounded-3 p-3 mb-2 ${c.comment_type === 'clarification_request' ? 'bg-warning-subtle border-warning-subtle' : 'bg-white'}">
+            <div class="d-flex justify-content-between small text-muted mb-1">
+              <span><strong>${ERP.escapeHtml(c.author?.display_name || "User")}</strong> (${ERP.escapeHtml(c.author?.role || "")})</span>
+              <span>${ERP.fmtDate(c.created_at)}</span>
+            </div>
+            <div>${ERP.escapeHtml(c.body)}</div>
+          </div>`).join("")
+        : `<div class="text-muted small">No comments yet.</div>`;
+
+      const historyHtml = (t.status_history || []).map(h => `
+        <div class="erp-timeline-item">
+          <div class="small fw-semibold">${ERP.escapeHtml(h.to_status.replace(/_/g, " "))} <span class="text-muted fw-normal">&middot; ${ERP.fmtDate(h.created_at)}</span></div>
+          <div class="small text-muted">${ERP.escapeHtml(h.note || "")} (${ERP.escapeHtml(h.changed_by_name)})</div>
+        </div>`).join("");
+
+      const actionBar = (t.status !== "closed")
+        ? `<div class="d-flex flex-wrap gap-2">
+            ${t.status !== "resolved" ? `<button class="btn btn-success btn-sm fw-semibold" onclick="updateRes('resolved')"><i class="bi bi-check2-circle me-1"></i>Confirm Resolved</button>` : `<button class="btn btn-outline-secondary btn-sm" onclick="updateRes('closed')">Close Ticket</button>`}
+            ${["resolved", "awaiting_client_confirmation", "suggested_to_client"].includes(t.status) ? `<button class="btn btn-outline-danger btn-sm" onclick="updateRes('reopened')"><i class="bi bi-arrow-counterclockwise me-1"></i>Not Resolved / Reopen</button>` : ""}
+            <button class="btn btn-outline-primary btn-sm" onclick="reanalyze()"><i class="bi bi-stars me-1"></i>Re-run AI Analysis</button>
+          </div>`
+        : `<button class="btn btn-outline-danger btn-sm" onclick="updateRes('reopened')"><i class="bi bi-arrow-counterclockwise me-1"></i>Reopen Ticket</button>`;
+
+      container.innerHTML = `
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+          <div>
+            <a href="/tickets/" class="small text-decoration-none text-muted"><i class="bi bi-arrow-left me-1"></i>Back to My Tickets</a>
+            <h2 class="h4 fw-bold mt-1 mb-1" style="color: var(--erp-navy);">${ERP.escapeHtml(t.subject)}</h2>
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+              <span class="fw-semibold small text-secondary">${ERP.escapeHtml(t.ticket_id)}</span>
+              ${ERP.statusBadge(t.status)}
+              ${ERP.priorityBadge(t.priority)}
+              <span class="small text-muted">Created ${ERP.fmtDate(t.created_at)}</span>
+            </div>
+          </div>
+          ${actionBar}
+        </div>
+
+        <div class="row g-4">
+          <div class="col-lg-8">
+            <div class="erp-card mb-4">
+              <div class="erp-card-header"><h3 class="h6 fw-bold mb-0">Issue Description</h3></div>
+              <div class="erp-card-body">
+                <p class="mb-0" style="white-space: pre-wrap;">${ERP.escapeHtml(t.description)}</p>
+                ${t.attachments_text ? `<div class="mt-3 p-2 bg-light border rounded font-monospace small" style="white-space: pre-wrap;">${ERP.escapeHtml(t.attachments_text)}</div>` : ""}
+              </div>
+            </div>
+
+            <div class="erp-card mb-4">
+              <div class="erp-card-header"><h3 class="h6 fw-bold mb-0"><i class="bi bi-cpu me-1 text-primary"></i>AI Analysis &amp; Safe Solution</h3></div>
+              <div class="erp-card-body">${aiBlock}</div>
+            </div>
+
+            <div class="erp-card">
+              <div class="erp-card-header"><h3 class="h6 fw-bold mb-0">Conversation &amp; Additional Info</h3></div>
+              <div class="erp-card-body">
+                ${commentsHtml}
+                <form id="commentForm" class="mt-3">
+                  <textarea class="form-control mb-2" id="commentBody" rows="3" placeholder="Reply with clarification, error codes, or feedback..." required></textarea>
+                  <button type="submit" class="btn btn-primary btn-sm fw-semibold"><i class="bi bi-send me-1"></i>Post Comment</button>
+                </form>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-lg-4">
+            <div class="erp-card mb-4">
+              <div class="erp-card-header"><h3 class="h6 fw-bold mb-0">Ticket Details</h3></div>
+              <div class="erp-card-body small">
+                <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Module</span><span class="fw-semibold">${ERP.escapeHtml(ERP.moduleLabel(t.predicted_module || t.selected_module))}</span></div>
+                <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Support Owner</span><span class="fw-semibold">${ERP.escapeHtml(t.assigned_support?.display_name || "Unassigned")}</span></div>
+                <div class="d-flex justify-content-between py-1"><span class="text-muted">Technical Escalation</span><span class="fw-semibold">${t.assigned_developer ? "Escalated" : "No"}</span></div>
+              </div>
+            </div>
+
+            <div class="erp-card">
+              <div class="erp-card-header"><h3 class="h6 fw-bold mb-0">Status History</h3></div>
+              <div class="erp-card-body">
+                <div class="erp-timeline">${historyHtml}</div>
+              </div>
+            </div>
+          </div>
+        </div>`;
+
+      document.getElementById("commentForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const body = document.getElementById("commentBody").value.trim();
+        if (!body) return;
+        try {
+          await ERP.request(`/api/v1/tickets/${encodeURIComponent(TICKET_ID)}/comments/`, {
+            method: "POST",
+            body: { body, comment_type: "public" },
+          });
+          ERP.toast("Comment posted.");
+          loadTicket();
+        } catch (err) {
+          ERP.toast(err.message, "danger");
+        }
+      });
+    } catch (err) {
+      container.innerHTML = `<div class="alert alert-danger">${ERP.escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  async function reanalyze() {
+    try {
+      await ERP.request(`/api/v1/tickets/${encodeURIComponent(TICKET_ID)}/analyze/`, { method: "POST" });
+      ERP.toast("AI analysis updated.");
+      loadTicket();
+    } catch (err) {
+      ERP.toast(err.message, "danger");
+    }
+  }
+
+  async function updateRes(statusVal) {
+    const note = statusVal === "reopened" ? (prompt("Optional note: why is this issue still unresolved?") || "") : "";
+    try {
+      await ERP.request(`/api/v1/tickets/${encodeURIComponent(TICKET_ID)}/status/`, {
+        method: "POST",
+        body: { status: statusVal, note },
+      });
+      ERP.toast(`Ticket marked ${statusVal}.`);
+      loadTicket();
+    } catch (err) {
+      ERP.toast(err.message, "danger");
+    }
+  }
+
+  loadTicket();
+</script>
+{% endblock %}

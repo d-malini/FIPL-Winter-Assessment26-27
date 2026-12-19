@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Notifications — ERP Assist{% endblock %}
+{% block page_title %}Notification Center{% endblock %}
+
+{% block content %}
+<div class="erp-card">
+  <div class="erp-card-header">
+    <h2 class="h6 fw-bold mb-0">Recent Notifications</h2>
+    <div class="d-flex gap-2">
+      <div class="form-check d-flex align-items-center mb-0 me-2">
+        <input class="form-check-input me-1" type="checkbox" id="unreadOnly">
+        <label class="form-check-label small" for="unreadOnly">Unread only</label>
+      </div>
+      <button class="btn btn-sm btn-outline-primary" id="markAllBtn"><i class="bi bi-check2-all me-1"></i>Mark All Read</button>
+    </div>
+  </div>
+  <div class="list-group list-group-flush" id="notifList">
+    <div class="text-center py-4 text-muted">Loading notifications...</div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  async function loadNotifications() {
+    const unread = document.getElementById("unreadOnly").checked ? "?unread=1" : "";
+    const data = await ERP.request(`/api/v1/notifications/${unread}`);
+    const list = document.getElementById("notifList");
+    const items = data.results || [];
+    if (!items.length) {
+      list.innerHTML = `<div class="empty-state"><i class="bi bi-bell-slash"></i><div>You're all caught up.</div></div>`;
+      ERP.refreshNotificationBadge();
+      return;
+    }
+    list.innerHTML = items.map(n => `
+      <div class="list-group-item d-flex justify-content-between align-items-start gap-3 py-3 ${n.is_read ? '' : 'bg-light'}">
+        <div class="min-w-0">
+          <div class="d-flex align-items-center gap-2 mb-1">
+            ${n.is_read ? '' : '<span class="badge bg-primary rounded-pill" style="font-size:0.65rem;">NEW</span>'}
+            <strong class="small">${ERP.escapeHtml(n.title)}</strong>
+            <span class="text-muted small">&middot; ${ERP.fmtDate(n.created_at)}</span>
+          </div>
+          <div class="small text-secondary">${ERP.escapeHtml(n.message)}</div>
+        </div>
+        <div class="d-flex gap-2 flex-shrink-0">
+          ${n.ticket_id ? `<a href="${ERP.ticketDetailUrl(n.ticket_id, window.CURRENT_USER.role)}" class="btn btn-sm btn-outline-primary">Open</a>` : ""}
+          <button class="btn btn-sm btn-light border" onclick="toggleRead(${n.id}, ${n.is_read})">${n.is_read ? 'Unread' : 'Read'}</button>
+        </div>
+      </div>`).join("");
+    ERP.refreshNotificationBadge();
+  }
+
+  async function toggleRead(id, isRead) {
+    await ERP.request(`/api/v1/notifications/${id}/read/`, { method: "POST", body: { unread: isRead } });
+    loadNotifications();
+  }
+
+  document.getElementById("unreadOnly").addEventListener("change", loadNotifications);
+  document.getElementById("markAllBtn").addEventListener("click", async () => {
+    await ERP.request("/api/v1/notifications/mark-all-read/", { method: "POST" });
+    ERP.toast("All notifications marked as read.");
+    loadNotifications();
+  });
+
+  loadNotifications();
+</script>
+{% endblock %}

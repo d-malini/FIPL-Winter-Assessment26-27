@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Raise Support Ticket — ERP Assist{% endblock %}
+{% block page_title %}Raise New Ticket{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-8">
+    <div class="erp-card">
+      <div class="erp-card-header">
+        <div>
+          <h2 class="h6 fw-bold mb-0">Submit an ERP Support Request</h2>
+          <div class="small text-muted">Include exact error codes, document numbers, and steps to reproduce for faster AI triage.</div>
+        </div>
+        <a href="/tickets/" class="btn btn-sm btn-outline-secondary">Back to List</a>
+      </div>
+      <div class="erp-card-body">
+        <div id="formAlert" class="alert alert-danger d-none small"></div>
+
+        <form id="ticketForm">
+          <div class="mb-3">
+            <label for="subject" class="form-label fw-semibold small">Subject <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="subject" required maxlength="255" placeholder="e.g. Unable to post November journal entry — period closed error">
+          </div>
+
+          <div class="row g-3 mb-3">
+            <div class="col-md-6">
+              <label for="module" class="form-label fw-semibold small">ERP Module (optional)</label>
+              <select class="form-select" id="module">
+                <option value="">Not sure — let AI classify</option>
+                <option value="finance">Finance</option>
+                <option value="inventory">Inventory</option>
+                <option value="sales">Sales</option>
+                <option value="procurement">Procurement</option>
+                <option value="hr_payroll">HR &amp; Payroll</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label for="priority" class="form-label fw-semibold small">Priority</label>
+              <select class="form-select" id="priority">
+                <option value="P1">P1 — Critical (production halted)</option>
+                <option value="P2">P2 — High (major business impact)</option>
+                <option value="P3" selected>P3 — Medium (standard issue)</option>
+                <option value="P4">P4 — Low (minor / inquiry)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label for="description" class="form-label fw-semibold small">Description <span class="text-danger">*</span></label>
+            <textarea class="form-control" id="description" rows="5" required placeholder="Describe what happened, what you expected, error messages, and document/transaction IDs..."></textarea>
+          </div>
+
+          <div class="mb-3">
+            <label for="attachmentsText" class="form-label fw-semibold small">Pasted Error Log / Screenshot Text (optional)</label>
+            <textarea class="form-control font-monospace small" id="attachmentsText" rows="3" placeholder="Paste any log output, error code, or stack trace text..."></textarea>
+          </div>
+
+          <div class="form-check form-switch mb-4">
+            <input class="form-check-input" type="checkbox" id="runAi" checked>
+            <label class="form-check-label small" for="runAi">Run AI analysis immediately after submission</label>
+          </div>
+
+          <div class="d-flex justify-content-end gap-2">
+            <a href="/dashboard/client/" class="btn btn-light border">Cancel</a>
+            <button type="submit" class="btn btn-primary fw-semibold px-4" id="submitBtn">
+              <span class="spinner-border spinner-border-sm me-2 d-none" id="submitSpinner"></span>
+              Submit Ticket
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  document.getElementById("ticketForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const alertEl = document.getElementById("formAlert");
+    const btn = document.getElementById("submitBtn");
+    const spinner = document.getElementById("submitSpinner");
+    alertEl.classList.add("d-none");
+    btn.disabled = true;
+    spinner.classList.remove("d-none");
+
+    try {
+      const payload = {
+        subject: document.getElementById("subject").value.trim(),
+        description: document.getElementById("description").value.trim(),
+        priority: document.getElementById("priority").value,
+        selected_module: document.getElementById("module").value || null,
+        attachments_text: document.getElementById("attachmentsText").value.trim() || null,
+        run_ai_analysis: document.getElementById("runAi").checked,
+      };
+      const ticket = await ERP.request("/api/v1/tickets/", { method: "POST", body: payload });
+      ERP.toast(`Ticket ${ticket.ticket_id} submitted.`);
+      window.location.href = `/tickets/${encodeURIComponent(ticket.ticket_id)}/`;
+    } catch (err) {
+      alertEl.textContent = err.message || "Could not create ticket.";
+      alertEl.classList.remove("d-none");
+    } finally {
+      btn.disabled = false;
+      spinner.classList.add("d-none");
+    }
+  });
+</script>
+{% endblock %}

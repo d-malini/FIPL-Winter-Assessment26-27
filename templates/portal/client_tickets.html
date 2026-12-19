@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}My Tickets — ERP Assist{% endblock %}
+{% block page_title %}My Tickets{% endblock %}
+
+{% block content %}
+<div class="erp-card">
+  <div class="erp-card-header flex-wrap">
+    <div class="d-flex flex-wrap gap-2 flex-grow-1">
+      <input type="text" class="form-control form-control-sm" id="searchInput" placeholder="Search ticket ID or subject..." style="max-width: 260px;">
+      <select class="form-select form-select-sm" id="statusFilter" style="max-width: 190px;">
+        <option value="">All Statuses</option>
+        <option value="open">Open</option>
+        <option value="suggested_to_client">AI Suggestion</option>
+        <option value="awaiting_client_info">Needs Info</option>
+        <option value="in_support_review">Support Review</option>
+        <option value="escalated_to_developer">Escalated to Dev</option>
+        <option value="awaiting_client_confirmation">Confirm Resolution</option>
+        <option value="resolved">Resolved</option>
+        <option value="closed">Closed</option>
+        <option value="reopened">Reopened</option>
+      </select>
+      <select class="form-select form-select-sm" id="moduleFilter" style="max-width: 160px;">
+        <option value="">All Modules</option>
+        <option value="finance">Finance</option>
+        <option value="inventory">Inventory</option>
+        <option value="sales">Sales</option>
+        <option value="procurement">Procurement</option>
+        <option value="hr_payroll">HR &amp; Payroll</option>
+        <option value="other">Other</option>
+      </select>
+    </div>
+    <a href="/tickets/new/" class="btn btn-primary btn-sm fw-semibold"><i class="bi bi-plus-lg me-1"></i>Raise Ticket</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table erp-table mb-0">
+      <thead>
+        <tr>
+          <th>Ticket ID</th>
+          <th>Subject</th>
+          <th>Module</th>
+          <th>Priority</th>
+          <th>Status</th>
+          <th>Created</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="ticketsBody">
+        <tr><td colspan="7" class="text-center py-4 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  async function loadTickets() {
+    const params = new URLSearchParams();
+    const q = document.getElementById("searchInput").value.trim();
+    const st = document.getElementById("statusFilter").value;
+    const mod = document.getElementById("moduleFilter").value;
+    if (q) params.set("search", q);
+    if (st) params.set("status", st);
+    if (mod) params.set("predicted_module", mod);
+
+    const tbody = document.getElementById("ticketsBody");
+    try {
+      const data = await ERP.request(`/api/v1/tickets/?${params.toString()}`);
+      const rows = data.results || [];
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><i class="bi bi-search"></i><div>No matching tickets found.</div></div></td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map((t) => `
+        <tr>
+          <td class="fw-semibold text-nowrap"><a href="/tickets/${encodeURIComponent(t.ticket_id)}/" class="text-decoration-none">${ERP.escapeHtml(t.ticket_id)}</a></td>
+          <td class="text-truncate" style="max-width: 360px;">${ERP.escapeHtml(t.subject)}</td>
+          <td><span class="badge-soft badge-soft-slate">${ERP.escapeHtml(ERP.moduleLabel(t.predicted_module || t.selected_module))}</span></td>
+          <td>${ERP.priorityBadge(t.priority)}</td>
+          <td>${ERP.statusBadge(t.status)}</td>
+          <td class="small text-muted text-nowrap">${ERP.fmtDate(t.created_at)}</td>
+          <td class="text-end"><a href="/tickets/${encodeURIComponent(t.ticket_id)}/" class="btn btn-sm btn-outline-primary">View</a></td>
+        </tr>`).join("");
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger py-4">${ERP.escapeHtml(err.message)}</td></tr>`;
+    }
+  }
+  document.getElementById("searchInput").addEventListener("input", () => { clearTimeout(window._st); window._st = setTimeout(loadTickets, 250); });
+  document.getElementById("statusFilter").addEventListener("change", loadTickets);
+  document.getElementById("moduleFilter").addEventListener("change", loadTickets);
+  loadTickets();
+</script>
+{% endblock %}

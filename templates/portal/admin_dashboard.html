@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}Admin Overview — ERP Assist{% endblock %}
+{% block page_title %}Admin Dashboard{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <div><div class="stat-label">Total Tickets</div><div class="stat-value" id="aTickets">—</div></div>
+      <div class="stat-icon badge-soft-navy"><i class="bi bi-ticket-detailed"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <div><div class="stat-label">Portal Users</div><div class="stat-value" id="aUsers">—</div></div>
+      <div class="stat-icon badge-soft-blue"><i class="bi bi-people"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <div><div class="stat-label">KB Sources</div><div class="stat-value" id="aKb">—</div></div>
+      <div class="stat-icon badge-soft-green"><i class="bi bi-database"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <div><div class="stat-label">Avg AI Cost</div><div class="stat-value" id="aCost">—</div></div>
+      <div class="stat-icon badge-soft-amber"><i class="bi bi-currency-dollar"></i></div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="erp-card">
+      <div class="erp-card-header">
+        <h2 class="h6 fw-bold mb-0">User &amp; Role Management</h2>
+        <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#newUserModal"><i class="bi bi-person-plus me-1"></i>Add User</button>
+      </div>
+      <div class="table-responsive">
+        <table class="table erp-table mb-0">
+          <thead><tr><th>User</th><th>Email</th><th>Role</th><th>Code</th><th>Status</th></tr></thead>
+          <tbody id="usersBody"><tr><td colspan="5" class="text-center py-4 text-muted">Loading...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="erp-card mb-4">
+      <div class="erp-card-header"><h2 class="h6 fw-bold mb-0">Tickets by Module</h2></div>
+      <div class="erp-card-body" id="modBreakdown"><div class="text-muted small">Loading...</div></div>
+    </div>
+    <div class="erp-card">
+      <div class="erp-card-header"><h2 class="h6 fw-bold mb-0">AI Telemetry Summary</h2></div>
+      <div class="erp-card-body small" id="aiSummary"><div class="text-muted">Loading...</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- Add User Modal -->
+<div class="modal fade" id="newUserModal" tabindex="-1">
+  <div class="modal-dialog">
+    <form class="modal-content" id="newUserForm">
+      <div class="modal-header"><h5 class="modal-title h6 fw-bold">Create Portal User</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="row g-2 mb-2">
+          <div class="col-6"><label class="form-label small fw-semibold">Username</label><input class="form-control form-control-sm" id="nuUsername" required></div>
+          <div class="col-6"><label class="form-label small fw-semibold">Email</label><input type="email" class="form-control form-control-sm" id="nuEmail" required></div>
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-6"><label class="form-label small fw-semibold">First Name</label><input class="form-control form-control-sm" id="nuFirst"></div>
+          <div class="col-6"><label class="form-label small fw-semibold">Last Name</label><input class="form-control form-control-sm" id="nuLast"></div>
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Role</label>
+            <select class="form-select form-select-sm" id="nuRole">
+              <option value="client">Client</option>
+              <option value="support">Support</option>
+              <option value="functional">Functional</option>
+              <option value="developer">Developer</option>
+              <option value="admin">Admin</option>
+            </select>
+          </div>
+          <div class="col-6"><label class="form-label small fw-semibold">Password</label><input type="password" class="form-control form-control-sm" id="nuPassword" required minlength="6"></div>
+        </div>
+        <div class="row g-2">
+          <div class="col-6"><label class="form-label small fw-semibold">Department</label><input class="form-control form-control-sm" id="nuDept"></div>
+          <div class="col-6"><label class="form-label small fw-semibold">Dev / Client Code</label><input class="form-control form-control-sm" id="nuCode" placeholder="e.g. dev_30 or C-050"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light border btn-sm" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-sm fw-semibold">Create User</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  async function loadAdmin() {
+    const [stats, users] = await Promise.all([
+      ERP.request("/api/v1/dashboard/stats/"),
+      ERP.request("/api/v1/auth/users/"),
+    ]);
+    document.getElementById("aTickets").textContent = stats.total_tickets;
+    document.getElementById("aUsers").textContent = stats.total_users ?? 0;
+    document.getElementById("aKb").textContent = stats.ai_metrics?.kb_sources_count ?? 0;
+    document.getElementById("aCost").textContent = `$${Number(stats.ai_metrics?.avg_cost_usd || 0).toFixed(4)}`;
+
+    const rows = users.results || users || [];
+    document.getElementById("usersBody").innerHTML = rows.map(u => `
+      <tr>
+        <td class="fw-semibold">${ERP.escapeHtml(u.display_name)}<div class="small text-muted fw-normal">@${ERP.escapeHtml(u.username)}</div></td>
+        <td class="small">${ERP.escapeHtml(u.email)}</td>
+        <td><span class="badge-soft badge-soft-navy text-uppercase">${ERP.escapeHtml(u.role)}</span></td>
+        <td class="small text-muted">${ERP.escapeHtml(u.developer_code || u.client_code || "—")}</td>
+        <td><span class="badge-soft ${u.is_active ? 'badge-soft-green' : 'badge-soft-red'}">${u.is_active ? 'Active' : 'Disabled'}</span></td>
+      </tr>`).join("");
+
+    const mods = stats.by_module || {};
+    document.getElementById("modBreakdown").innerHTML = Object.keys(mods).length
+      ? Object.entries(mods).map(([m, c]) => `<div class="d-flex justify-content-between py-2 border-bottom small"><span>${ERP.escapeHtml(ERP.moduleLabel(m))}</span><span class="fw-semibold">${c}</span></div>`).join("")
+      : `<div class="text-muted small">No classified tickets yet.</div>`;
+
+    const ai = stats.ai_metrics || {};
+    document.getElementById("aiSummary").innerHTML = `
+      <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Analyzed Tickets</span><span class="fw-semibold">${ai.analyzed_count || 0}</span></div>
+      <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Avg Confidence</span><span class="fw-semibold">${Math.round((ai.avg_confidence || 0) * 100)}%</span></div>
+      <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Avg Latency</span><span class="fw-semibold">${ai.avg_latency_ms || 0} ms</span></div>
+      <div class="d-flex justify-content-between py-1"><span class="text-muted">Fallback Predictions</span><span class="fw-semibold">${ai.fallback_count || 0}</span></div>`;
+  }
+
+  document.getElementById("newUserForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const role = document.getElementById("nuRole").value;
+    const code = document.getElementById("nuCode").value.trim();
+    const payload = {
+      username: document.getElementById("nuUsername").value.trim(),
+      email: document.getElementById("nuEmail").value.trim(),
+      first_name: document.getElementById("nuFirst").value.trim(),
+      last_name: document.getElementById("nuLast").value.trim(),
+      role,
+      password: document.getElementById("nuPassword").value,
+      department: document.getElementById("nuDept").value.trim(),
+      developer_code: role === "developer" ? code : "",
+      client_code: role === "client" ? code : "",
+    };
+    try {
+      await ERP.request("/api/v1/auth/users/", { method: "POST", body: payload });
+      bootstrap.Modal.getInstance(document.getElementById("newUserModal")).hide();
+      e.target.reset();
+      ERP.toast("User created.");
+      loadAdmin();
+    } catch (err) { ERP.toast(err.message, "danger"); }
+  });
+
+  loadAdmin();
+</script>
+{% endblock %}
