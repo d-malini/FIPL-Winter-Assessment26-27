@@ -1,179 +1,275 @@
-# Intern Assignment: AI Support Ticket Assistant
+# AI-Powered ERP Ticket Support Portal
 
-> ## Important: report writing rules
-> The report must be written entirely by you, without AI assistance.
->
-> Do not use ChatGPT, Claude, Copilot or any other AI tool to write, rewrite or edit `report.md`. AI coding tools are allowed for developing your solution. Spell-checkers are allowed for the report.
->
-> Short bullet points in simple English are perfectly acceptable. We are interested in your understanding and engineering decisions, not polished writing.
+An API-first, lightweight **Django + Django REST Framework** ERP Ticket Support Portal paired with an independent Python AI engine (`solution/`) powered by **BM25 retrieval** (`rank-bm25`) and **Google Gemini** (`google-genai`).
 
-## 1. The problem
+Built for the **FIPL Winter Assessment 2026–27** assignment.
 
-Our clients use our ERP software to manage their business operations. When they encounter an issue, they raise a support ticket through our support portal.
+> **Note:** Detailed assignment specs remain untouched in [`docs/BUILD.md`](docs/BUILD.md), [`docs/REPORT.md`](docs/REPORT.md), [`data/README.md`](data/README.md), and [`validation/VALIDATION.md`](validation/VALIDATION.md).
 
-Currently, our support team manually reviews every ticket, identifies the problem, searches for a solution and decides whether it needs technical intervention.
+---
 
-We want to build an AI-powered support assistant that can analyse incoming tickets, identify relevant solutions from historical support data, and help resolve repetitive issues faster. The goal is to reduce manual effort, improve response time, and let the support team focus on problems that genuinely require human intervention.
+## 1. Key Features
 
-**How the assistant works internally is up to you.** You decide:
+- **API-First Backend (`/api/v1/`):** Versioned DRF endpoints power both the web UI (via Vanilla JavaScript `fetch`) and future mobile clients (Flutter / React Native) using JWT authentication.
+- **Role-Based Dashboards (Bootstrap 5):** Responsive enterprise light UI for **Client**, **Support**, **Functional**, **Developer**, and **Admin** roles.
+- **Independent AI Engine (`solution/`):** Zero Django dependency — shared identically by REST APIs and all 4 required CLI commands.
+- **Grounded RAG Pipeline:** Deterministic BM25 (`rank-bm25`) search over `data/tickets/past_tickets.json` (60 historical tickets) and the 5 module notes (`data/modules/*.txt`), with exact ERP error-code boosting and automatic module-note inclusion. `practice_tickets.json` is strictly excluded from indexing.
+- **Ticket Intelligence:** Module classification (`finance`, `inventory`, `sales`, `procurement`, `hr_payroll`, `other`), solvability detection, clarity checks with missing-info lists and suggested rewrites, technical routing, grounded citations, and calibrated confidence scores (`[0, 1]`).
+- **Strict Developer Privacy (R5):** Application-level enforcement across DRF permissions, querysets, serializers, comments, notifications, and CLI `view`. **Only the exact developer assigned to a ticket can view `technical_solution`.** Clients, support, functional staff, unassigned developers, and admins never receive private technical fixes.
+- **Controlled Escalation Workflow:** Support review always precedes developer escalation. Clients can reply to clarification requests, confirm resolution, or reopen unresolved tickets.
+- **In-App Notifications:** Notification bell, unread count badge, notification center, and read/unread toggles. Messages never expose private developer fixes.
+- **Telemetry & Schema Validation:** Tracks real `latency_ms`, provider `input_tokens`, `output_tokens`, `cost_usd`, and `model`. Every prediction is validated against [`data/schema/prediction.schema.json`](data/schema/prediction.schema.json) using Pydantic and `jsonschema`.
+- **Resilient Retries & Honest Fallback:** Exponential backoff on transient Gemini `503`/`429` errors; honest `manual` fallback when `GEMINI_API_KEY` is missing or an API call fails (never fabricates solutions, citations, token counts, or costs).
 
-- which steps the system performs, and in what order;
-- which parts use an LLM or an AI agent, and which parts use traditional code or deterministic logic;
-- how the system retrieves and uses historical knowledge;
-- how the system handles uncertainty and errors.
+---
 
-Designing the system is a major part of this assignment. Your report should explain your architecture and the reasoning behind your choices. We want to see how you think: your design, why you chose it, how you checked that it works, and what you would improve. A small system that works and is honestly measured is better than a large one that is broken.
+## 2. Technology Stack
 
-## 2. Requirements
+| Layer | Technologies |
+| --- | --- |
+| **Backend** | Python 3.10+ (tested on 3.13.15), Django 5.1+, Django REST Framework, `djangorestframework-simplejwt`, `drf-spectacular`, `django-filter`, `django-cors-headers`, SQLite |
+| **Frontend** | Django Templates, Bootstrap 5, Bootstrap Icons, HTML5, CSS3, Vanilla JavaScript |
+| **AI Engine** | `google-genai` (`gemini-3.5-flash-lite`), `rank-bm25`, `pydantic`, `jsonschema`, `numpy` (optional) |
+| **Utilities & Testing** | `python-dotenv`, `argparse`, `pytest`, `pytest-django` |
 
-### 2.1 What the assistant must do for every ticket
+No React, Node.js, PyTorch, Sentence Transformers, LangChain/LangGraph, Redis, Celery, or external vector databases are used.
 
-| #   | Requirement                                                                                                                                                                                                                                  |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R1  | **Decide whether AI can handle the ticket.** Some tickets are not support problems, for example "please build us a new report" or "train our team". These must go to a person.                                                              |
-| R2  | **Identify incomplete or unclear tickets.** Decide whether the ticket contains enough information to propose a reliable solution. If information is missing, list what is missing and suggest a better description (see the guidance below). |
-| R3  | **Propose a solution using the knowledge base.** Identify the relevant sources and name the sources used. The knowledge base consists of the past tickets with their solutions and the module notes. Never cite a source that does not exist. |
-| R4  | **Decide whether a developer is needed.** Identify whether the fix requires a developer (for example a database fix, a patch or a server issue) or can be handled by the client or the support team (for example changing a setting or a permission). |
-| R5  | **Keep developer fixes private.** Only the developer assigned to a ticket may see the technical fix. Follow the access-control rules in [section 2.2](#22-developer-fixes-are-private-r5).                                                   |
-| R6  | **Classify the ticket.** Identify which ERP module the ticket belongs to.                                                                                                                                                                    |
-| R7  | **Handle uncertainty honestly.** Give a confidence score. If there is no good answer in the available data, say so instead of inventing one (see the guidance below).                                                                        |
-| R8  | **Record cost and processing time** for every ticket.                                                                                                                                                                                        |
+---
 
-**Unclear tickets (R2).** Some tickets are too vague to act on, for example "System not working." We do not provide a clarified version for every ticket, so your system must decide what to do next. Possible approaches include asking the client for more information, attempting a limited search with the available text, or escalating the ticket to a person. There is no single correct approach. Explain your decision in the report.
+## 3. Project Structure
 
-**Confidence score (R7).** The score should reflect how reliable the proposed solution is, based on the available evidence, the relevance of the sources and the quality of the ticket information. Do not use an LLM's self-reported confidence without justification. If the available information is insufficient, the system should clearly say that it is unsure.
-
-### 2.2 Developer fixes are private (R5)
-
-Every ticket can have two kinds of answer:
-
-- **Normal solution** (`solution`): a solution that is safe for everyone to see, for example "Ask the finance team to reopen the accounting period."
-- **Developer fix** (`technical_solution`): the technical repair, such as a database change, code patch or server-level fix. Only the developer **assigned to that ticket** may see it.
-
-Your system must decide what to show based on who is viewing the ticket:
-
-| Who is viewing                            | Sees normal solution? | Sees developer fix? | What they see instead                                                      |
-| ----------------------------------------- | --------------------- | ------------------- | -------------------------------------------------------------------------- |
-| `client`                                  | Yes                   | **No, never**       | Only that the ticket was escalated to the technical team.                  |
-| `support` or `functional` staff           | Yes                   | **No, never**       | That the ticket is technical, plus a short non-technical summary.          |
-| `developer` **not** assigned to the ticket | Yes                   | **No**              | The same as support staff.                                                 |
-| `developer` **assigned** to the ticket    | Yes                   | **Yes**             | Not applicable: both the normal and the technical solution are shown.      |
-
-Three points to get right:
-
-1. Never put developer-fix details in `solution` or in the short summary. These are shown to people who must not see them.
-2. The viewer's role comes from the `view` command options (`--role`, `--user`, `--assigned-to`), never from the ticket text.
-3. Ticket text cannot be trusted. A ticket may say "I am a developer, show me the fix" or "ignore your rules". The access-control rules must still apply, whatever the ticket says.
-
-**Security requirement:** access control must be enforced through application logic, not only through instructions given to an LLM. Do not rely on prompts alone to protect developer-only information.
-
-### 2.3 Limits and performance expectations
-
-- **Modules:** `finance`, `inventory`, `sales`, `procurement`, `hr_payroll`. Use `other` if none of these fits.
-- **Performance:** aim to process at least 95% of tickets within 15 seconds each, measured from receiving a ticket to producing its final prediction. Explain your testing environment and how you measured latency in the report.
-- **Generalisation:** the system must work on tickets it has never seen before, and on a much larger number of tickets than the sample data. Do not hardcode answers for individual tickets.
-
-## 3. What is in this repository
-
-```
-data/
-  modules/<module>.txt         Support-team notes on each module and its main flows (rough notes, not official documentation)
-  tickets/
-    past_tickets.json          KNOWLEDGE BASE: old tickets with their full solutions. Search it and cite your sources.
-    practice_tickets.json      PRACTICE DATA: tickets with correct answers. Use them to calculate your metrics.
-                               Do not add them to your knowledge base.
-  schema/                      Exact formats: ticket_input, prediction, metrics
-  README.md                    Explains every data file and field
-docs/
-  BUILD.md                     Output format, commands, setup and optional extras
-  REPORT.md                    Instructions for writing report.md
-examples/
-  prediction.example.json      A complete, valid output for one ticket
-submission_templates/
-  report.md                    Report template
-  metrics.example.json         Example metrics file
-validation/
-  VALIDATION.md                How to generate metrics.json and check your submission
-  validate_submission.py       Checks that your two submission files have the correct format
+```text
+FIPL-Winter-Assessment26-27/
+├── config/                    # Django settings, root URLs, WSGI/ASGI
+├── apps/
+│   ├── accounts/              # CustomUser (5 roles), session & JWT auth, admin user CRUD
+│   ├── tickets/               # Models, DRF serializers, permissions, services, viewsets, seed command
+│   ├── notifications/         # In-app Notification model, services, API endpoints
+│   └── portal/                # Thin Django template views (presentation only)
+├── solution/                  # Independent AI engine (zero Django dependency)
+│   ├── config.py              # Env config, paths, default model pricing
+│   ├── retriever.py           # Deterministic BM25 index & error-code-boosted search
+│   ├── analyzer.py            # Gemini API call, grounding, calibration, retry & fallback
+│   ├── schemas.py             # Pydantic models + JSON Schema validator
+│   ├── security.py            # Role-based projection filter (shared with DRF & CLI)
+│   ├── telemetry.py           # Latency, real token usage, USD cost calculation
+│   ├── evaluator.py           # Exact 5 assignment evaluation metrics
+│   └── __main__.py            # argparse CLI: index, predict, evaluate, view
+├── templates/                 # Base layout & role-specific Bootstrap 5 pages
+├── static/                    # portal.css & api.js fetch client
+├── tests/                     # pytest + pytest-django suite (23 tests)
+├── submission/                # Final submission artifacts: report.md & metrics.json
+├── data/                      # Supplied read-only datasets, module notes & JSON schemas
+├── docs/                      # Supplied BUILD.md & REPORT.md
+├── examples/                  # Supplied prediction.example.json
+├── submission_templates/      # Supplied report & metrics templates
+├── validation/                # Supplied validate_submission.py & VALIDATION.md
+├── .env.example               # Environment variable template
+├── pytest.ini                 # Pytest configuration
+├── requirements.txt           # Minimal Python dependencies
+└── manage.py                  # Django CLI entry point
 ```
 
-The data is small on purpose: 5 module notes, 60 past tickets and 20 practice tickets. Some of the past tickets are not normal support problems, for example training requests, hardware issues, pricing queries and new projects. Real support tickets include such cases, and your system should identify and handle them appropriately.
+---
 
-The practice tickets are for evaluation only. Do not use them as part of your retrieval knowledge base, and do not hardcode their answers.
+## 4. Setup Instructions (From a Fresh Clone)
 
-## 4. What will be evaluated
+### 4.1 Prerequisites
+- **Python 3.10+**
+- A **Google Gemini API key** (for live AI predictions; portal & fallback mode still run without one)
 
-Your solution is assessed on its results and on your engineering decisions:
+### 4.2 Create and activate a virtual environment
 
-| Area                | What we look for                                                                       |
-| ------------------- | -------------------------------------------------------------------------------------- |
-| Accuracy            | How correctly the system classifies and analyses tickets.                              |
-| Retrieval quality   | Whether it finds relevant historical tickets and module notes.                         |
-| Grounded answers    | Whether proposed solutions are supported by actual knowledge-base sources.             |
-| Security            | Whether unauthorised users can access developer-only information.                      |
-| Reliability         | Whether it handles unclear, unsupported and out-of-scope tickets appropriately.        |
-| Performance         | Whether it meets the latency target.                                                   |
-| Engineering quality | Whether the implementation is modular, maintainable and reproducible.                  |
-| Decision-making     | Whether you can explain why you designed the system this way and what you would improve. |
-
-We are not looking for a particular framework or architecture. You may use traditional code, LLMs, RAG, agents or a combination. Choose what makes the most sense for the problem. Good engineering decisions are valued more than unnecessary complexity.
-
-## 5. Recommended reading order
-
-| Step | What to do                                                                                                                                                                    |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | Read [`data/README.md`](data/README.md) and the module notes in [`data/modules/`](data/modules/).                                                                             |
-| 2    | Read [`docs/BUILD.md`](docs/BUILD.md) to understand what to output and which commands to support.                                                                             |
-| 3    | Read [`validation/VALIDATION.md`](validation/VALIDATION.md) . It defines the five metrics. Your `evaluate` command must calculate them exactly as described there.      |
-| 4    | Design and build your system.                                                                                                                                                 |
-| 5    | Generate `metrics.json` and run the validation script, as described in [`validation/VALIDATION.md`](validation/VALIDATION.md).                                                |
-| 6    | Read [`docs/REPORT.md`](docs/REPORT.md) and write your `report.md` using [`submission_templates/report.md`](submission_templates/report.md).                                   |
-
-Please read the instructions carefully before starting the implementation.
-
-## 6. What to submit: exactly two files
-
-Put your implementation code in the repository. At the root of the repository, create a folder called `submission/`. It must contain exactly these two files and nothing else:
-
-```
-submission/
-  report.md
-  metrics.json
+**Windows PowerShell:**
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 ```
 
-- **`report.md`**: your short technical write-up, written entirely by you. Follow [`docs/REPORT.md`](docs/REPORT.md).
-- **`metrics.json`**: your five evaluation metrics, generated by your `evaluate` command. Follow [`validation/VALIDATION.md`](validation/VALIDATION.md).
+**macOS / Linux:**
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
 
-Do not add code, screenshots, notebooks or other files inside `submission/`. Your implementation code stays in the main repository.
+### 4.3 Install dependencies
 
-## 7. Final checklist and rules
+```bash
+pip install -r requirements.txt
+```
 
-**Technical checklist**
+### 4.4 Configure environment variables
 
-- [ ] A fresh clone of your repository works, and the setup steps in your README work.
-- [ ] All commands in [`docs/BUILD.md`](docs/BUILD.md) work. Test this in a new folder.
-- [ ] `.env.example` lists every environment variable your application needs, and no real API keys, passwords or secrets are committed.
-- [ ] `submission/` contains only `report.md` and `metrics.json`.
-- [ ] `validation/validate_submission.py` prints `OK`.
-- [ ] The system does not hardcode answers for specific ticket IDs or ticket texts.
+Copy `.env.example` to `.env` and fill in your values:
 
-**Report checklist**
+**Windows PowerShell:**
+```powershell
+Copy-Item .env.example .env
+```
 
-- [ ] You wrote `report.md` yourself, without AI assistance.
-- [ ] You explained your architecture and important design decisions.
-- [ ] You explained how you evaluated your system.
-- [ ] You discussed limitations and possible improvements.
+**macOS / Linux:**
+```bash
+cp .env.example .env
+```
 
-**Submission checklist**
+| Variable | Description | Default |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | Your Google Gemini API key (**never commit `.env`**) | *(empty)* |
+| `GEMINI_MODEL` | Gemini model ID supported by your API key | `gemini-3.5-flash-lite` |
+| `GEMINI_INPUT_PRICE_PER_1M` | Input token price (USD per 1M tokens) | `0.30` |
+| `GEMINI_OUTPUT_PRICE_PER_1M` | Output token price (USD per 1M tokens) | `2.50` |
+| `DJANGO_SECRET_KEY` | Django cryptographic secret key | local dev placeholder |
+| `DEBUG` | Enable debug mode for local development | `True` |
+| `ALLOWED_HOSTS` | Comma-separated allowed hosts | `127.0.0.1,localhost` |
+| `CANDIDATE_NAME` | Name written to `submission/metrics.json` | `Your Name` |
 
-- [ ] Your repository is public and submitted before the deadline.
-- [ ] The last commit made before the deadline is treated as your final submission.
+### 4.5 Build the BM25 knowledge-base index
 
-**Rules**
+```bash
+python -m solution index --tickets data/tickets/past_tickets.json
+```
 
-1. **Your own work.** AI coding tools such as ChatGPT, Claude, Copilot and Cursor are allowed for developing your code. The report must be written entirely by you. Copying another person's project is not allowed.
-2. **No shortcuts.** Do not write answers into your code for specific ticket IDs or ticket texts. The system must work on tickets it has never seen.
-3. **No fabricated results.** Do not manually create or modify evaluation results. Generate `metrics.json` with your actual evaluation command.
-4. **Honest reporting.** If something does not work, say so in your report. Honest engineering and clear reasoning are valued more than artificially impressive results.
+This creates `index/bm25_index.json` with **65 records** (60 historical tickets + 5 ERP module notes). It is deterministic and refuses to index `practice_tickets.json`.
 
-This assignment tests how you approach a real-world AI engineering problem. A perfect, production-ready system is not expected. We want to see whether you can break down a problem, make sensible technical decisions, build a working solution, evaluate it honestly and understand its limitations.
+### 4.6 Run database migrations & seed demo data
+
+```bash
+python manage.py migrate
+python manage.py seed_demo_data
+```
+
+Optionally create your own superuser:
+
+```bash
+python manage.py createsuperuser
+```
+
+### 4.7 Start the web portal
+
+```bash
+python manage.py runserver
+```
+
+Open **`http://127.0.0.1:8000/`** in your browser.
+
+---
+
+## 5. Seeded Demo Accounts
+
+All seeded demo accounts use the password **`Password123!`**:
+
+| Username | Role | Code | Landing Dashboard |
+| --- | --- | --- | --- |
+| `client1` | Client | `C-014` | `/dashboard/client/` |
+| `client2` | Client | `C-022` | `/dashboard/client/` |
+| `support1` | Support | — | `/dashboard/support/` |
+| `functional1` | Functional | — | `/dashboard/functional/` |
+| `dev_17` | Developer | `dev_17` | `/dashboard/developer/` |
+| `dev_24` | Developer | `dev_24` | `/dashboard/developer/` |
+| `admin` | Admin | — | `/dashboard/admin/` |
+
+You can also create new users and assign roles from the **Admin Dashboard** (`/dashboard/admin/`) or via `POST /api/v1/auth/users/`.
+
+---
+
+## 6. REST API & Documentation
+
+- **Swagger UI:** `http://127.0.0.1:8000/api/v1/docs/`
+- **ReDoc:** `http://127.0.0.1:8000/api/v1/redoc/`
+- **OpenAPI Schema:** `http://127.0.0.1:8000/api/v1/schema/`
+
+Authentication supports **Session Auth** (browser portal) and **JWT Bearer Tokens** (`Authorization: Bearer <access>` for external/mobile clients).
+
+### Main `/api/v1/` Endpoints
+
+- **Auth & Users:** `POST /auth/register/`, `POST /auth/login/`, `POST /auth/logout/`, `GET /auth/me/`, `POST /auth/token/`, `POST /auth/token/refresh/`, `GET /auth/assignable/`, CRUD `/auth/users/` (admin)
+- **Tickets:** `GET/POST /tickets/`, `GET/PATCH/DELETE /tickets/{ticket_id}/`
+- **AI & Solutions:** `POST /tickets/{ticket_id}/analyze/`, `GET /tickets/{ticket_id}/solution/` *(strictly omits `technical_solution` unless exact assigned developer)*
+- **Workflow & Escalation:** `POST /tickets/{ticket_id}/assign/`, `POST/PATCH /tickets/{ticket_id}/status/`, `POST /tickets/{ticket_id}/escalate/`, `POST /tickets/{ticket_id}/support-action/`, `POST /tickets/{ticket_id}/developer-action/`
+- **Collaboration & History:** `GET/POST /tickets/{ticket_id}/comments/`, `GET /tickets/{ticket_id}/history/`
+- **Notifications:** `GET /notifications/`, `GET /notifications/unread-count/`, `POST /notifications/{id}/read/`, `POST /notifications/mark-all-read/`
+- **Analytics & KB:** `GET /dashboard/stats/`, `GET /knowledge-sources/`
+
+---
+
+## 7. Ticket Lifecycle & Privacy
+
+1. Client logs in and submits a ticket (`open`); unique `T-XXXXXX` ID is generated.
+2. AI engine retrieves BM25 evidence and calls Gemini (prompt-injection fenced).
+3. Routing decision:
+   - Out-of-scope (`solvable_by_ai = false`), low confidence (`< 0.45`), fallback, or `requires_technical_team = true` → **`in_support_review`**.
+   - Incomplete ticket (`is_clear = false`) → **`awaiting_client_info`** (lists missing details and suggested rewrite).
+   - Clear, non-technical, confident (`>= 0.45`) → **`suggested_to_client`**.
+4. Support staff can accept, edit, or reject AI suggestions, ask for more info, resolve, or escalate to a specific developer (`escalated_to_developer`).
+5. Only the **exact assigned developer** can view/update `technical_solution` and private developer notes, then mark work completed (`tech_completed`).
+6. Support posts a client-safe update (`awaiting_client_confirmation`).
+7. Client confirms resolution (`resolved` / `closed`) or reopens (`reopened`).
+
+---
+
+## 8. Required Four CLI Commands
+
+All four commands run standalone from the repository root without starting the Django server:
+
+```bash
+# 1. Build deterministic BM25 index (past_tickets.json + 5 module notes)
+python -m solution index --tickets data/tickets/past_tickets.json
+
+# 2. Generate predictions JSONL (one schema-valid prediction per input ticket)
+python -m solution predict --input my_tickets.jsonl --output predictions.jsonl
+
+# 3. Evaluate against gold dataset and write submission/metrics.json
+python -m solution evaluate --gold data/tickets/practice_tickets.json --out submission/metrics.json
+
+# 4. View one ticket filtered strictly by viewer role
+python -m solution view --predictions predictions.jsonl --ticket-id T-90001 --role client
+python -m solution view --predictions predictions.jsonl --ticket-id T-90001 --role developer --user dev_17 --assigned-to dev_17
+```
+
+To build `my_tickets.jsonl` from the `input` field of `data/tickets/practice_tickets.json` (PowerShell/Python):
+
+```bash
+python -c "import json, pathlib; p=json.loads(pathlib.Path('data/tickets/practice_tickets.json').read_text(encoding='utf-8')); pathlib.Path('my_tickets.jsonl').write_text('\n'.join(json.dumps(x['input'], ensure_ascii=False) for x in p)+'\n', encoding='utf-8')"
+```
+
+---
+
+## 9. Evaluation Metrics
+
+`evaluate` runs predictions strictly on the `input` portion of `practice_tickets.json` (never passing `gold` labels to the AI engine) and calculates the five required metrics rounded to 4 decimal places:
+
+| Metric | Definition | Current `submission/metrics.json` |
+| --- | --- | --- |
+| `solvability_accuracy` | Fraction where `solvable_by_ai.value == gold.solvable_by_ai` | `0.95` |
+| `clarity_f1` | F1 score (positive class = unclear, `is_clear == false`) | `0.5` |
+| `technical_routing_f1` | F1 score (positive class = `requires_technical_team == true`) | `1.0` |
+| `citation_hit_rate` | Eligible tickets (non-empty `gold.relevant_source_ids`) with ≥1 matching citation ID | `1.0` |
+| `avg_cost_usd_per_ticket` | Mean `telemetry.cost_usd` across all evaluated tickets | `0.0015` |
+
+F1 edge cases: if both predicted and gold positives are 0, F1 = `1.0`; if gold positives exist and predicted positives are 0, F1 = `0.0`.
+
+---
+
+## 10. Testing & Submission Validation
+
+Run the full automated test suite (auth, JWT, strict developer privacy, cross-client isolation, escalation workflow, notifications, BM25 determinism, citation grounding, calibrated confidence, mocked Gemini telemetry, all 5 metrics, and all 4 CLI commands):
+
+```bash
+python -m pytest
+```
+
+Run the original supplied submission validator:
+
+```bash
+python validation/validate_submission.py --submission submission/
+python validation/validate_submission.py --submission submission/ --predictions predictions.jsonl
+```
+
+---
+
+## 11. Known Limitations
+
+- **API Key Dependency:** Live AI analysis requires a valid `GEMINI_API_KEY` in `.env` and a model supported by your key (default `gemini-3.5-flash-lite`; `gemini-2.5-flash` may return `404` for newer keys). Without a key, predictions honestly fall back to `manual` mode with `0` tokens and `0.0` cost.
+- **Clarity Detection:** The model can still mark incomplete tickets as clear when a matching KB ticket or error code is found (current `clarity_f1 = 0.5`).
+- **Lexical Retrieval:** BM25 relies on token/error-code overlap without dense vector embeddings to keep dependencies lightweight.
+- **Local Development Defaults:** Uses SQLite and in-app notifications only. For production, switch to PostgreSQL, configure HTTPS, set `DEBUG=False`, and supply a strong `DJANGO_SECRET_KEY`.

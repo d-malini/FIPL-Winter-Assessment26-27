@@ -1,6 +1,6 @@
 ---
 candidate_name: "d_malini"
-github_repo: ""
+github_repo: "https://github.com/d-malini/FIPL-Winter-Assessment26-27"
 llm_models: [gemini-3.5-flash-lite]                
 embedding_model: "none"           
 retrieval: "BM25 (rank-bm25) + exact error-code boost, top 5 + module note"                
@@ -16,17 +16,15 @@ p95_latency_seconds: 6.15
 
 This project aims in developing a Ticket Support Portal where user can raise a ticket regarding ERP issues and AI assistant suggests solutions . 
 
-Initially, when user raises a ticket, AI analyses it and checks the historical tickets,their solution and modules  using BM25 retrieval algorithm , if there are relevant evidences in historical data, it gives a solution based on them .
+Initially,user raises a ticket, AI analyses it based on historical tickets and modules , if there are relevant evidences, it gives a solution .Otherwise it is handled by support team or escalated to a developer. 
 
-If not , it is handled by support team or escalated to a developer if needed. 
-
-The project uses HTML5 ,CSS ,Bootstrap for frontend and Python + Django RESTful framework for backend , Gemini AI for ticket analysis and resolving it . The enitre code is written in API-first architecture.
+The project uses HTML5 ,CSS ,Bootstrap for frontend and Python + Django RESTful framework for backend ,and Gemini AI for ticket analysis . 
                                                                                                                                                  
 
 ## 2. Architecture
-     The system uses HTML, CSS, and Bootstrap for frontend interface, with Python and Django REST Framework powering backend APIs and business logic. Gemini and BM25 provide AI-based ticket analysis and information retrieval. SQLite stores ticket records, while a JSON-based BM25 knowledge base maintains historical tickets and module-related information.
+     The system uses HTML, CSS, and Bootstrap for frontend interface, with Python and Django REST Framework for backend APIs and logic. Gemini and BM25 provide AI-based ticket analysis and information retrieval. SQLite stores ticket records, while a JSON-based BM25 knowledge base maintains historical tickets and module-related information.
 
-     The system follows a Django REST API-based architecture, where incoming tickets are received and stored in the backend. BM25 retrieves relevant historical tickets from knowledge base, while Gemini analyzes the ticket and generates suitable solutions. 
+     The system follows a Django REST API-based architecture, where the tickets are received and stored in the backend. BM25 retrieves relevant historical tickets from knowledge base, while Gemini analyzes the ticket and generates suitable solutions. 
      
      A decision engine evaluates the analysis and routes each ticket to the appropriate destination, such as direct client response, support team review, or further developer escalation. If the submitted ticket lacks sufficient information,system requests additional details from client. In support review cases, the API may also return a safe solution field to assist the support team in reviewing and resolving the ticket.
 
@@ -54,31 +52,30 @@ flowchart LR
 
 
 R1: Can AI Handle the Ticket?
-1. solvable_by_ai: Determines whether AI can resolve a ticket using available knowledge. If not, it is forwarded to human support.
-2. BM25 Retrieval: BM25 retrieves relevant historical tickets and module notes, which Gemini uses to analyze tickets and suggest solutions.
+1. solvable_by_ai determines whether AI can resolve a ticket using available knowledge. If not, it is forwarded to human support.
+2. BM25 retrieves relevant historical tickets and module notes, which Gemini uses to analyze tickets and suggest solutions.
 3. Support Review: If confidence is below 0.45 or no reliable solution is found, the ticket moves to in_support_review for human review and possible developer escalation.
 
 R2: Is the Ticket Clear?
-1. is_clear: Gemini checks whether the ticket description contains enough information to understand the problem.
-2. missing_information: Stores the list of details the client needs to provide.
-3. Status: If the ticket is unclear, its status becomes awaiting_client_info until the client provides additional details.
+1. Gemini uses is_clear to check whether the ticket description contains enough information to understand the problem.
+2. missing_information stores the list of details the client needs to provide.
+3. If the ticket is unclear, its status becomes awaiting_client_info until the client provides additional details.
 
 R4: Does it need a developer?
-1. requires_technical_team: Gemini uses this field to identify whether a ticket requires technical intervention.
-2. Technical issues: Code bugs or backend-level problems may require a developer.
-3. Escalation: Tickets first go to support review. Support decides whether developer escalation is necessary.
-4. Assignment: The ticket is assigned to exactly one developer for technical investigation.
+1. Gemini uses requires_technical_team field to identify whether a ticket requires technical intervention.
+2. Technical issues like Code bugs or backend-level problems may require a developer.
+3. Tickets first go to support review. Support decides whether developer escalation is necessary.
+4. If required ,The ticket is assigned to exactly one developer for technical investigation.
 
 R5: Who sees what?
-1. Client: Can see only the safe, client-facing solution.
-2. Support/Functional: Can see the safe solution and escalation details, but not the private technical fix.
-3. Unassigned developer: Cannot access the technical fix.
-4. Assigned developer: Only the developer assigned to that ticket can view its technical_solution.
-5. Backend security: Django API checks the user's role and ticket assignment before returning private information. 
+1. Client can see only safe, client-facing solution.
+2. Support/Functional team can see safe solution and escalation details, but not the private technical fix.
+3. Unassigned developer cannot access technical fix.
+4. Only the developer assigned to that ticket can view its technical_solution.
+5. For Backend security ,Django API checks user's role and ticket assignment before returning private information. 
 
 ## 4. Finding the right sources
-<!-- [max 150 words] How do you find the right past tickets and module notes for a new ticket?
-     Why this approach and not a simpler one? -->
+
 
 How Are Relevant Past Tickets and Module Notes Retrieved?
 - The new ticket's subject and description are used as search queries.
@@ -95,28 +92,23 @@ How Are Relevant Past Tickets and Module Notes Retrieved?
 - Unlike basic keyword matching, BM25 considers term frequency and word importance.
 
 ## 5. Techniques and why
-<!-- At most 5 rows. One row per important technique or optional extra. Short phrases are fine.
-     "Evidence" = a number from testing, or a real ticket ID where the technique made a difference. -->
+
 | Technique | Simpler option | Why I chose it | Evidence |
 |---|---|---|---|
 
                     
 
-| BM25 + Error-Code Boost| Basic keyword search  | Better relevance and exact error matching.| Citation hit rate: 1.0|
+| BM25 Retrieval| Basic keyword search  | Better relevance and exact error matching.| Citation hit rate: 1.0|
 
-| Privacy Filtering | Frontend-only hiding  | Ensures backend-level data protection.| Pytest verified |
+| Gemini AI | Rule-based responses  | Ticket analysis and solution generation.| 20 predictions generated |
 
 | Pydantic + JSON Schema| Basic JSON validation | Ensures valid responses and reliable citations. | 0 errors in 20 predictions |
 
-| Calibrated Confidence| Raw AI confidence | Combines retrieval and model confidence for better decisions. | 60% evidence + 40% model confidence |
+| Confidence-based routing| Fixed decision rules | Combines retrieval and model confidence for better decisions. | evidence + model confidence(0.45 threshold) |
 
-| Retry with Exponential Backoff | Single API request| Handles temporary failures and improves reliability. | 20/20 live predictions; p95: 6.15s  |
+| Django REST Framework |Normal Django views| API-first backend aur future mobile compatibility | /api/v1/ endpoints  |
 
 ## 6. Results
-<!-- [max 200 words, not counting the table]
-     First, the table. The numbers must be EXACTLY the same as in metrics.json. -->
-
-
 
 | Metric                   |   Value on practice_tickets |
 |---                       |   ---                       |
@@ -139,19 +131,16 @@ The system was evaluated using 20 test tickets, including challenging cases wher
 
 Additional Testing: The project includes 23 automated pytest tests covering solution-engine functionality, API behaviour, and privacy restrictions.
 
-<!-- Then: 3 tickets your system got wrong (or nearly wrong). For each one: ticket ID, what happened,
-     why, and how you would fix it. If you wrote extra tickets for testing, mention this in one line. -->
 
 ## 7. Limitations and next steps
-<!-- [max 150 words] Where does your system fail? What would you do with one more week?
-     List any assumptions you made where the instructions were unclear. -->
+
 1. Where Does the System Fail?
 - Clarity detection sometimes marks incomplete tickets as clear (clarity_f1 = 0.5).
 - AI solvability decisions may be incorrect when information or exact solutions are missing.
 - Module classification may follow an incorrect client-selected module.
 - BM25 relies on keyword matching, while Gemini API failures may increase response time.
 2. What Would Be Improved in One More Week?
-- Introduce hybrid BM25 and vector search with reranking.
+- Introduce RAG.
 - Add stricter ticket clarity checks.
 - Expand the testing dataset and implement response caching.
 - Migrate to PostgreSQL for production use.

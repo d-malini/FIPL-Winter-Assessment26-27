@@ -34,6 +34,51 @@ def cmd_index(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_input_tickets(in_path: Path) -> list[dict]:
+    """Load ticket input dicts from either JSONL (standard) or a JSON array file.
+
+    If a record is wrapped as {"input": {...}, "gold": {...}} (like practice_tickets.json),
+    only the `input` object is extracted so gold answers are never passed to the AI engine.
+    """
+    raw = in_path.read_text(encoding="utf-8-sig").strip()
+    if not raw:
+        return []
+
+    items: list
+    if raw.startswith("["):
+        parsed = json.loads(raw)
+        if not isinstance(parsed, list):
+            raise ValueError(f"Expected a JSON array of tickets in {in_path}")
+        items = parsed
+        if any(isinstance(x, dict) and isinstance(x.get("input"), dict) for x in items):
+            print(
+                f"NOTE: Detected JSON array with 'input'/'gold' wrappers in {in_path.name}; "
+                "using only the 'input' portion (gold labels ignored).",
+                file=sys.stderr,
+            )
+    else:
+        items = []
+        for idx, line in enumerate(raw.splitlines(), start=1):
+            stripped = line.strip()
+            if not stripped:
+                continue
+            try:
+                items.append(json.loads(stripped))
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    f"Invalid JSON on line {idx} of {in_path}: {exc.msg}. "
+                    "Expected JSONL (one ticket JSON object per line) or a JSON array file."
+                ) from exc
+
+    tickets: list[dict] = []
+    for idx, item in enumerate(items, start=1):
+        if not isinstance(item, dict):
+            raise ValueError(f"Ticket record #{idx} in {in_path} must be a JSON object.")
+        ticket = item["input"] if isinstance(item.get("input"), dict) and "ticket_id" not in item else item
+        tickets.append(ticket)
+    return tickets
+
+
 def cmd_predict(args: argparse.Namespace) -> int:
     in_path = Path(args.input)
     out_path = Path(args.output)
@@ -43,14 +88,18 @@ def cmd_predict(args: argparse.Namespace) -> int:
         print(f"ERROR: Input file not found: {in_path}", file=sys.stderr)
         return 1
 
-    lines = [line for line in in_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    try:
+        tickets = _load_input_tickets(in_path)
+    except (json.JSONDecodeError, ValueError) as exc:
+        print(f"ERROR: Could not read input tickets from {in_path}: {exc}", file=sys.stderr)
+        return 1
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     written = 0
     fallbacks = 0
 
     with out_path.open("w", encoding="utf-8") as fh:
-        for i, line in enumerate(lines, start=1):
-            ticket = json.loads(line)
+        for i, ticket in enumerate(tickets, start=1):
             try:
                 result = analyze_ticket(ticket, index_path=args.index or DEFAULT_INDEX_PATH, config=cfg)
                 pred = result.prediction

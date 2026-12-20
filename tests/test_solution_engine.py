@@ -336,3 +336,36 @@ class TestCLICommands:
         ]) == 0
         assigned_dev_out = json.loads(capsys.readouterr().out)
         assert assigned_dev_out["technical_solution"] is not None
+
+    def test_predict_accepts_json_array_and_strips_gold(self, tmp_path):
+        out_jsonl = tmp_path / "preds_from_json.jsonl"
+        seen_tickets = []
+
+        def fake_analyze(ticket, index_path=None, config=None):
+            seen_tickets.append(ticket)
+            assert "gold" not in ticket
+            assert "input" not in ticket
+            assert "ticket_id" in ticket
+            pred = json.loads(EXAMPLE_PREDICTION_PATH.read_text(encoding="utf-8"))
+            pred["ticket_id"] = ticket["ticket_id"]
+            return SimpleNamespace(prediction=pred, is_fallback=False, error_message="")
+
+        with patch.object(cli, "analyze_ticket", side_effect=fake_analyze):
+            rc = cli.main(["predict", "--input", str(PRACTICE_TICKETS_PATH), "--out", str(out_jsonl)])
+
+        assert rc == 0
+        assert len(seen_tickets) == 20
+        lines = [json.loads(l) for l in out_jsonl.read_text(encoding="utf-8").splitlines() if l.strip()]
+        assert len(lines) == 20
+        assert lines[0]["ticket_id"] == "T-20001"
+
+    def test_predict_reports_invalid_json_cleanly(self, tmp_path, capsys):
+        bad_file = tmp_path / "bad.jsonl"
+        bad_file.write_text("{not valid json\n", encoding="utf-8")
+        out_jsonl = tmp_path / "out.jsonl"
+
+        rc = cli.main(["predict", "--input", str(bad_file), "--output", str(out_jsonl)])
+        assert rc == 1
+        err = capsys.readouterr().err
+        assert "ERROR:" in err
+        assert "line 1" in err
